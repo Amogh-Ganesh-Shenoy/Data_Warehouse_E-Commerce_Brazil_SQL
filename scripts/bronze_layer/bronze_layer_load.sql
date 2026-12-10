@@ -1,57 +1,23 @@
 /*
-----------------------------------------
-Procedure Load Bronze Layer
-----------------------------------------
+===============================================================================
+Stored Procedure: bronze.load_bronze (Source CSVs -> Bronze)
+===============================================================================
 Purpose:
-    Loads the raw Olist CSV files into the bronze schema tables using
-    BULK INSERT. No transformations are applied; data lands as it appears in
-    the source files.
-
-Load pattern:
-    Full load. Each table is truncated, then reloaded from its CSV file.
-
-Tables loaded (9):
-    bronze.olist_customers_dataset
-    bronze.olist_geolocation_dataset
-    bronze.olist_order_items_dataset
-    bronze.olist_order_payments_dataset
-    bronze.olist_order_reviews_dataset
-    bronze.olist_orders_dataset
-    bronze.olist_products_dataset
-    bronze.olist_sellers_dataset
-    bronze.product_category_name_translation
-
-Pre-processing (reviews only):
-    olist_order_reviews_dataset.csv has line breaks inside quoted comment
-    fields, which BULK INSERT reads as new rows. Run the cleaning script
-    before this procedure:
-
-        Script:  scripts/preprocessing/clean_reviews.py
-        Input:   olist_order_reviews_dataset.csv (original, left untouched)
-        Output:  reviews_clean.csv (loaded by this procedure)
-
-    The cleaned file uses CRLF line endings (0x0d0a) and UTF-8 encoding
-    (CODEPAGE 65001), so the Portuguese accents are preserved. All other
-    files use LF line endings (0x0a).
-
-Prerequisites:
-    - The bronze tables already exist (run the bronze DDL script first).
-    - CSV files are in C:\SQL_Data_Warehouse_Project_2\archive\
-      (paths are hard-coded; update to required path).
-
-Parameters:
-    None.
-
-Output:
-    PRINT messages with the load duration per table and for the whole layer.
-
-Usage:
-    EXEC bronze.load_bronze;
+    Loads raw data into the bronze schema. For each table it:
+      - Truncates the table
+      - BULK INSERTs from CSV in C:\SQL_Data_Warehouse_Project_2\archive\
+      - Prints the load time per table and for the whole batch
+Sources:
+    - 9 Olist Kaggle CSVs (reviews loaded from reviews_clean.csv,
+      the output of clean_reviews.py)
+    - IBGE estados.csv / municipios.csv (archive\New_CSVs\) for city fixes
+Notes:
+    - CODEPAGE 65001 (UTF-8) is used where Portuguese accents matter.
+    - Errors are caught and printed (message + number).
+Parameters: None
+Usage:      EXEC bronze.load_bronze;
 ===============================================================================
 */
-
-
-
 CREATE OR ALTER PROCEDURE bronze.load_bronze AS
 BEGIN
     
@@ -100,12 +66,13 @@ BEGIN
                 FIRSTROW = 2, -- Skip the header row
                 FIELDTERMINATOR = ',',-- Columns are separated by commas
                 ROWTERMINATOR = '0x0a',-- Rows end with LF (Unix); use '0x0d0a' for CRLF (Windows)
+                CODEPAGE = '65001', -- UTF-8: keeps Portuguese accents (ã, é, ç)
                 TABLOCK
             );   
             SET @end_time = GETDATE();
             PRINT 'Load Duration: olist_geolocation_dataset ' + CAST(DATEDIFF(SECOND,@start_time,@end_time) AS NVARCHAR(10)) + ' seconds.'
             PRINT '------------------------';
-
+           
 
             SET @start_time = GETDATE();
             PRINT 'Truncating table: olist_order_items_dataset';
@@ -247,6 +214,46 @@ BEGIN
             PRINT 'Load Duration: product_category_name_translation ' + CAST(DATEDIFF(SECOND,@start_time,@end_time) AS NVARCHAR(10)) + ' seconds.'
             PRINT '------------------------';
 
+
+            SET @start_time = GETDATE();
+            PRINT 'Truncating table: estados';
+            TRUNCATE TABLE bronze.estados;
+            PRINT 'Loading table: estados';
+            BULK INSERT bronze.estados
+            FROM 'C:\SQL_Data_Warehouse_Project_2\archive\New_CSVs\estados.csv'
+            WITH 
+            (
+                FORMAT = 'CSV',
+                FIRSTROW = 2,
+                FIELDTERMINATOR = ',',
+                ROWTERMINATOR = '0x0a',
+                CODEPAGE = '65001',
+                TABLOCK
+            );
+            SET @end_time = GETDATE();
+            PRINT 'Load Duration: estados  ' + CAST(DATEDIFF(SECOND,@start_time,@end_time) AS NVARCHAR(10)) + ' seconds.'
+            PRINT '------------------------';
+
+
+            SET @start_time = GETDATE();
+            PRINT 'Truncating table: municipios';
+            TRUNCATE TABLE bronze.municipios;
+            PRINT 'Loading table: municipios';
+            BULK INSERT bronze.municipios
+            FROM 'C:\SQL_Data_Warehouse_Project_2\archive\New_CSVs\municipios.csv'
+            WITH 
+            (
+                FORMAT = 'CSV',
+                FIRSTROW = 2,
+                FIELDTERMINATOR = ',',
+                ROWTERMINATOR = '0x0a',
+                CODEPAGE = '65001',
+                TABLOCK
+            );
+            SET @end_time = GETDATE();
+            PRINT 'Load Duration: municipios ' + CAST(DATEDIFF(SECOND,@start_time,@end_time) AS NVARCHAR(10)) + ' seconds.'
+            PRINT '------------------------';
+
             SET @batch_end_time = GETDATE();
 		    PRINT 'Load Duration:Bronze Layer ' + CAST(DATEDIFF(SECOND, @batch_start_time, @batch_end_time) AS NVARCHAR(50)) + ' seconds.';
 		    PRINT '------------------------------------';
@@ -261,4 +268,5 @@ BEGIN
     END CATCH
 
 END;
+
 
